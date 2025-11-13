@@ -3,7 +3,7 @@ from flask_cors import CORS
 import json
 from datetime import datetime, timedelta
 from portfolio_backend import BlackLittermanPortfolio
-import threading
+import multiprocessing
 import time
 import os
 import pickle
@@ -53,19 +53,19 @@ app = Flask(__name__,
             template_folder='frontend/dist')
 CORS(app)
 
-# 全局变量存储回测结果
-backtest_results = None
-backtest_status = "idle"  # idle, running, completed, error
-backtest_message = ""
+# 使用 Manager 来管理进程间共享的全局变量
+manager = multiprocessing.Manager()
+shared_state = manager.dict()
+shared_state['backtest_results'] = None
+shared_state['backtest_status'] = "idle"  # idle, running, completed, error
+shared_state['backtest_message'] = ""
 
 
-def run_backtest_async(start_date, end_date, initial_capital=1000000):
-    """异步运行回测"""
-    global backtest_results, backtest_status, backtest_message
-
+def run_backtest_async(shared_state, start_date, end_date, initial_capital=1000000):
+    """异步运行回测（在独立进程中运行，防止WindPy调用os.exit()导致Flask退出）"""
     try:
-        backtest_status = "running"
-        backtest_message = "正在初始化投资组合..."
+        shared_state['backtest_status'] = "running"
+        shared_state['backtest_message'] = "正在初始化投资组合..."
 
         # 创建投资组合实例
         portfolio = BlackLittermanPortfolio(
@@ -75,7 +75,7 @@ def run_backtest_async(start_date, end_date, initial_capital=1000000):
             max_stocks=10
         )
 
-        backtest_message = "正在运行回测，这可能需要几分钟时间..."
+        shared_state['backtest_message'] = "正在运行回测，这可能需要几分钟时间..."
 
         # 运行回测
         results = portfolio.run_backtest(
@@ -86,17 +86,18 @@ def run_backtest_async(start_date, end_date, initial_capital=1000000):
         )
 
         if results:
-            backtest_results = results
-            backtest_status = "completed"
-            backtest_message = "回测完成！"
+            shared_state['backtest_results'] = results
+            shared_state['backtest_status'] = "completed"
+            shared_state['backtest_message'] = "回测完成！"
         else:
-            backtest_status = "error"
-            backtest_message = "回测失败：未能获取有效结果"
+            shared_state['backtest_status'] = "error"
+            shared_state['backtest_message'] = "回测失败：未能获取有效结果"
 
     except Exception as e:
-        backtest_status = "error"
-        backtest_message = f"回测失败：{str(e)}"
+        shared_state['backtest_status'] = "error"
+        shared_state['backtest_message'] = f"回测失败：{str(e)}"
         print(f"回测错误：{e}")
+        traceback.print_exc()
 
 
 @app.route('/')
@@ -118,9 +119,7 @@ def serve_static(path):
 @app.route('/api/start_backtest', methods=['POST'])
 def start_backtest():
     """开始回测"""
-    global backtest_status, backtest_message
-
-    if backtest_status == "running":
+    if shared_state['backtest_status'] == "running":
         return jsonify({
             'status': 'error',
             'message': '回测已在进行中'
@@ -132,13 +131,13 @@ def start_backtest():
         end_date = data.get('end_date', '2024-01-01')
         initial_capital = float(data.get('initial_capital', 1000000))
 
-        # 启动异步回测
-        thread = threading.Thread(
+        # 启动异步回测（使用进程而不是线程，防止WindPy调用os.exit()导致Flask退出）
+        process = multiprocessing.Process(
             target=run_backtest_async,
-            args=(start_date, end_date, initial_capital)
+            args=(shared_state, start_date, end_date, initial_capital)
         )
-        thread.daemon = True
-        thread.start()
+        process.daemon = True
+        process.start()
 
         return jsonify({
             'status': 'success',
@@ -146,11 +145,11 @@ def start_backtest():
         })
 
     except Exception as e:
-        backtest_status = "error"
-        backtest_message = f"启动回测失败：{str(e)}"
+        shared_state['backtest_status'] = "error"
+        shared_state['backtest_message'] = f"启动回测失败：{str(e)}"
         return jsonify({
             'status': 'error',
-            'message': backtest_message
+            'message': shared_state['backtest_message']
         })
 
 
@@ -158,19 +157,20 @@ def start_backtest():
 def get_backtest_status():
     """获取回测状态"""
     return jsonify({
-        'status': backtest_status,
-        'message': backtest_message
+        'status': shared_state['backtest_status'],
+        'message': shared_state['backtest_message']
     })
 
 
 @app.route('/api/backtest_results')
 def get_backtest_results():
     print("收到获取回测结果的请求")
+    backtest_results = shared_state['backtest_results']
     if backtest_results is None:
         print("没有可用的回测结果")
         return jsonify({'error': 'No backtest results available'}), 404
 
-    # 格式化结果数据
+    # 格式化结果数据 - portfolio_backend.py 已经返回了正确格式的数据
     result_data = {
         'initial_capital': backtest_results['initial_capital'],
         'final_value': backtest_results['final_value'],
@@ -180,9 +180,11 @@ def get_backtest_results():
         'sharpe_ratio': float(backtest_results['sharpe_ratio']),
         'max_drawdown': float(backtest_results['max_drawdown']),
         'turnover_rate': float(backtest_results['turnover_rate']),
-        'dates': [str(date) for date in backtest_results['daily_values'].index.date],
-        'daily_values': backtest_results['daily_values'].values.tolist(),
-        'holdings': backtest_results['holdings'],
+        'calmar_ratio': float(backtest_results['calmar_ratio']),
+        'final_cash': float(backtest_results['final_cash']),
+        'dates': backtest_results['dates'],
+        'daily_values': backtest_results['daily_values'],
+        'final_positions': backtest_results['final_positions'],
         'trades': backtest_results['trades']
     }
 
@@ -198,6 +200,7 @@ def get_backtest_results():
 @app.route('/api/portfolio_stats')
 def get_portfolio_stats():
     """获取投资组合统计信息"""
+    backtest_results = shared_state['backtest_results']
     if backtest_results is None:
         return jsonify({
             'status': 'error',
@@ -252,4 +255,6 @@ def get_portfolio_stats():
 
 
 if __name__ == '__main__':
+    # multiprocessing 需要这个保护，特别是在 Windows 上
+    multiprocessing.set_start_method('spawn', force=True)
     app.run(debug=True, host='0.0.0.0', port=5000)

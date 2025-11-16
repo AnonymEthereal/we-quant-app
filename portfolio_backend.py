@@ -13,6 +13,8 @@ import pandas as pd
 import numpy as np
 import cvxpy as cp
 from datetime import datetime, timedelta
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.preprocessing import StandardScaler
 import warnings
 import time
 import logging
@@ -311,31 +313,181 @@ class BlackLittermanPortfolio:
         # 使用历史收益率作为先验，增加收益预期
         prior_returns = returns_df.mean().values * 252  # 年化收益率
         return prior_returns
+    
+    # def generate_views(self, returns_df, current_date, view_confidence=0.7):
+    #
+    #     n_assets = len(returns_df.columns)
+    #     recent_data = returns_df[returns_df.index <= current_date].tail(20)
+    #
+    #     if len(recent_data) == 0:
+    #         return np.zeros(min(20, n_assets)), np.eye(min(20, n_assets)), np.eye(min(20, n_assets)) * 0.1
+    #
+    #     # 使用近期表现较好的股票
+    #     recent_performance = recent_data.mean()
+    #     top_stocks = recent_performance.nlargest(min(20, n_assets)).index
+    #
+    #     # 观点收益率
+    #     view_returns = np.zeros(min(20, n_assets))
+    #     P = np.zeros((len(top_stocks), n_assets))
+    #
+    #     for i, stock in enumerate(top_stocks):
+    #         idx = list(returns_df.columns).index(stock)
+    #         P[i, idx] = 1
+    #         view_returns[i] = recent_performance[stock] * 252 * 1.2
+    #
+    #     omega = np.diag(np.ones(len(top_stocks)) * (1 - view_confidence))
+    #
+    #     return view_returns, P, omega
 
     def generate_views(self, returns_df, current_date, view_confidence=0.7):
-        """生成主观观点"""
         n_assets = len(returns_df.columns)
+        # 获取近期数据
         recent_data = returns_df[returns_df.index <= current_date].tail(20)
 
         if len(recent_data) == 0:
             return np.zeros(min(20, n_assets)), np.eye(min(20, n_assets)), np.eye(min(20, n_assets)) * 0.1
 
-        # 使用近期表现较好的股票
-        recent_performance = recent_data.mean()
-        top_stocks = recent_performance.nlargest(min(20, n_assets)).index
+        factor_scores = {}
+        shadow_performance = recent_data.mean()
+        def safe_float(x):
+            if isinstance(x, str):
+                return 0.0 if x.strip() in ["-", "N/A", ""] else float(x)
+            return float(x) if x is not None else 0.0
 
-        # 观点收益率
-        view_returns = np.zeros(min(20, n_assets))
+        for stock in returns_df.columns:
+            run_complex_analysis = False
+            if run_complex_analysis:
+
+                # 基本面因子、技术面因子、宏观面因子
+                roe = w.wsd(stock, "roe", "ED-20D", current_date, "Period=Y").Data[0][-1]
+                pe_ttm = w.wsd(stock, "pe_ttm", "ED-20D", current_date, "").Data[0][-1]
+                ep = 1 / pe_ttm if pe_ttm > 0 else 0
+                revenue_yoy = w.wsd(stock, "revenue_yoy", "ED-20D", current_date, "").Data[0][-1]
+                credit_growth = 0.1
+                boll_score = 0.5
+                momentum_20 = 0.0
+
+                # 情绪面因子
+                north_funds_net = w.wsd(stock, "north_funds_net", "ED-20D", current_date, "").Data[0][-1]
+                turn = w.wsd(stock, "turn", "ED-20D", current_date, "").Data[0][-1]
+                turn_5d = w.wsd(stock, "turn", "ED-5D", current_date, "").Data[0][-1]
+                turn_chg = turn_5d - turn
+
+                # 加权公式
+                score = (
+                        0.3 * (roe + ep + revenue_yoy) +
+                        0.25 * (north_funds_net + turn_chg) +
+                        0.3 * (momentum_20 + boll_score) +
+                        0.15 * (credit_growth)
+                )
+            else:
+                score = shadow_performance.get(stock, 0)
+
+            factor_scores[stock] = score
+
+        # 选取 Top 20
+        top_stocks = sorted(factor_scores.keys(), key=lambda x: factor_scores[x], reverse=True)[:min(20, n_assets)]
+
+        view_returns = np.zeros(len(top_stocks))
         P = np.zeros((len(top_stocks), n_assets))
 
         for i, stock in enumerate(top_stocks):
             idx = list(returns_df.columns).index(stock)
             P[i, idx] = 1
-            view_returns[i] = recent_performance[stock] * 252 * 1.2
+            view_returns[i] = factor_scores[stock] * 252 * 1.2
 
         omega = np.diag(np.ones(len(top_stocks)) * (1 - view_confidence))
 
         return view_returns, P, omega
+
+    # def generate_views(self, returns_df, current_date, model=None, view_confidence=0.7, lookback=60, horizon=1):
+    #     """
+    #     使用机器学习预测未来收益，生成Black-Litterman主观观点
+    #     ---------------------------------------------------------
+    #     returns_df: pd.DataFrame, 各股票每日收益率
+    #     current_date: 当前日期（生成观点的时间）
+    #     model: 外部机器学习模型（可选）
+    #     view_confidence: 对观点的置信度（0~1）
+    #     lookback: 训练窗口长度（默认60天）
+    #     horizon: 预测未来几天收益（默认1天）
+    #     """
+    #     # 获取窗口内的数据
+    #     recent_data = returns_df[returns_df.index <= current_date].tail(lookback)
+    #     n_assets = len(returns_df.columns)
+    #     if len(recent_data) < lookback / 2:
+    #         # 数据不足，返回空观点
+    #         return np.zeros(min(5, n_assets)), np.eye(min(5, n_assets)), np.eye(min(5, n_assets)) * 0.1
+    #
+    #     # 构造技术指标特征
+    #     features = {}
+    #     for col in recent_data.columns:
+    #         r = recent_data[col].dropna()
+    #         if len(r) < 20:
+    #             continue
+    #         features[col] = {
+    #             'momentum_5d': r.tail(5).mean(),
+    #             'momentum_20d': r.tail(20).mean(),
+    #             'volatility_20d': r.tail(20).std(),
+    #             'mean_reversion': r.tail(5).iloc[-1] - r.tail(20).mean(),
+    #             'rsi_like': (r.tail(5).clip(lower=0).sum()) / (r.tail(5).abs().sum() + 1e-6)
+    #         }
+    #
+    #     X = pd.DataFrame(features).T.fillna(0)
+    #
+    #     # 生成训练样本（内部拟合模式）
+    #     if model is None:
+    #         # 构造训练集（滚动窗口）
+    #         X_train, y_train = [], []
+    #         for i in range(lookback - horizon - 1):
+    #             # 取一个20天的训练窗口
+    #             if i + horizon >= len(recent_data):
+    #                 break
+    #             window = recent_data.iloc[i:i + 20]
+    #             # 目标收益是未来 horizon 天的平均收益（防止越界）
+    #             next_window = recent_data.iloc[i + 1:i + horizon + 1]
+    #             next_return = next_window.mean().mean() if len(next_window) > 0 else 0
+    #
+    #             feats = {
+    #                 'momentum_5d': window.tail(5).mean().mean(),
+    #                 'momentum_20d': window.mean().mean(),
+    #                 'volatility_20d': window.std().mean(),
+    #                 'mean_reversion': window.tail(5).iloc[-1].mean() - window.mean().mean(),
+    #                 'rsi_like': (window.tail(5).clip(lower=0).sum().mean()) / (window.tail(5).abs().sum().mean() + 1e-6)
+    #             }
+    #             X_train.append(list(feats.values()))
+    #             y_train.append(next_return)
+    #         X_train, y_train = np.array(X_train), np.array(y_train)
+    #
+    #         # 标准化与建模
+    #         scaler = StandardScaler()
+    #         X_train_scaled = scaler.fit_transform(X_train)
+    #
+    #         rf = RandomForestRegressor(
+    #             n_estimators=200, max_depth=4, random_state=42
+    #         )
+    #         rf.fit(X_train_scaled, y_train)
+    #
+    #         # 对当前特征预测
+    #         X_scaled = scaler.transform(X)
+    #         predicted_returns = rf.predict(X_scaled)
+    #
+    #     else:
+    #         # 使用外部模型预测
+    #         predicted_returns = model.predict(X)
+    #
+    #     # 构造主观观点矩阵
+    #     predicted_series = pd.Series(predicted_returns, index=X.index)
+    #     top_stocks = predicted_series.nlargest(min(10, len(predicted_series))).index
+    #
+    #     P = np.zeros((len(top_stocks), n_assets))
+    #     view_returns = np.zeros(len(top_stocks))
+    #     for i, stock in enumerate(top_stocks):
+    #         idx = list(returns_df.columns).index(stock)
+    #         P[i, idx] = 1
+    #         view_returns[i] = predicted_series[stock] * 252  # 年化收益
+    #
+    #     omega = np.diag(np.ones(len(top_stocks)) * (1 - view_confidence))
+    #     return view_returns, P, omega
 
     def black_litterman_model(self, returns_df, current_date, tau=0.05):
         """Black-Litterman模型"""

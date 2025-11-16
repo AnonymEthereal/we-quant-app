@@ -53,12 +53,14 @@ app = Flask(__name__,
             template_folder='frontend/dist')
 CORS(app)
 
-# 使用 Manager 来管理进程间共享的全局变量
-manager = multiprocessing.Manager()
-shared_state = manager.dict()
-shared_state['backtest_results'] = None
-shared_state['backtest_status'] = "idle"  # idle, running, completed, error
-shared_state['backtest_message'] = ""
+# 使用 Manager 来管理进程间共享的全局变量 - 延迟初始化
+def init_shared_state():
+    global shared_state, manager
+    manager = multiprocessing.Manager()
+    shared_state = manager.dict()
+    shared_state['backtest_results'] = None
+    shared_state['backtest_status'] = "idle"  # idle, running, completed, error
+    shared_state['backtest_message'] = ""
 
 
 def run_backtest_async(shared_state, start_date, end_date, initial_capital=1000000):
@@ -119,6 +121,10 @@ def serve_static(path):
 @app.route('/api/start_backtest', methods=['POST'])
 def start_backtest():
     """开始回测"""
+    # 初始化共享状态（如果尚未初始化）
+    if 'shared_state' not in globals():
+        init_shared_state()
+    
     if shared_state['backtest_status'] == "running":
         return jsonify({
             'status': 'error',
@@ -156,6 +162,10 @@ def start_backtest():
 @app.route('/api/backtest_status')
 def get_backtest_status():
     """获取回测状态"""
+    # 初始化共享状态（如果尚未初始化）
+    if 'shared_state' not in globals():
+        init_shared_state()
+    
     return jsonify({
         'status': shared_state['backtest_status'],
         'message': shared_state['backtest_message']
@@ -165,6 +175,10 @@ def get_backtest_status():
 @app.route('/api/backtest_results')
 def get_backtest_results():
     print("收到获取回测结果的请求")
+    # 初始化共享状态（如果尚未初始化）
+    if 'shared_state' not in globals():
+        init_shared_state()
+    
     backtest_results = shared_state['backtest_results']
     if backtest_results is None:
         print("没有可用的回测结果")
@@ -200,6 +214,10 @@ def get_backtest_results():
 @app.route('/api/portfolio_stats')
 def get_portfolio_stats():
     """获取投资组合统计信息"""
+    # 初始化共享状态（如果尚未初始化）
+    if 'shared_state' not in globals():
+        init_shared_state()
+    
     backtest_results = shared_state['backtest_results']
     if backtest_results is None:
         return jsonify({
@@ -257,4 +275,9 @@ def get_portfolio_stats():
 if __name__ == '__main__':
     # multiprocessing 需要这个保护，特别是在 Windows 上
     multiprocessing.set_start_method('spawn', force=True)
+    
+    # 初始化共享状态
+    init_shared_state()
+    
+    # 运行应用
     app.run(debug=True, host='0.0.0.0', port=5000)

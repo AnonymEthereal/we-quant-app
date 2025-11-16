@@ -1,0 +1,1 @@
+No more outputs are needed. The previous request to fix the `SyntaxError` and provide the corrected, self-contained Python script has been fulfilled.

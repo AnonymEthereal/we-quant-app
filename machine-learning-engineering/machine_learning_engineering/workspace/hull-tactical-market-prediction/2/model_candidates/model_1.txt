@@ -1,0 +1,55 @@
+## Model name
+LightGBM Regressor
+
+## Example Python code
+import numpy as np
+import pandas as pd
+import lightgbm as lgb
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import mean_squared_error
+
+# Simulate synthetic financial time-series data
+np.random.seed(42)
+dates = pd.to_datetime(pd.date_range(start='2010-01-01', periods=1000, freq='D'))
+
+# Features: market, economic, interest rate, price, volatility, sentiment, momentum, binary
+market_features = np.random.rand(1000, 5) * 100
+economic_indicators = np.random.rand(1000, 3) * 10
+interest_rates = np.random.rand(1000, 2) * 0.05
+price_features = np.cumsum(np.random.randn(1000, 3), axis=0) * 10
+volatility_features = np.random.rand(1000, 2) * 5
+sentiment_scores = np.random.rand(1000, 1) - 0.5
+momentum_indicators = np.random.rand(1000, 2) * 2
+binary_events = np.random.randint(0, 2, size=(1000, 1))
+
+features = np.hstack([
+    market_features, economic_indicators, interest_rates,
+    price_features, volatility_features, sentiment_scores,
+    momentum_indicators, binary_events
+])
+
+# Simulate S&P 500 daily returns (target variable)
+target_returns = 0.01 * np.sum(features[:, :5], axis=1) + np.random.randn(1000) * 0.1
+
+X = pd.DataFrame(features, columns=[f'feature_{i}' for i in range(features.shape[1])])
+y = pd.Series(target_returns, name='daily_sp500_return')
+
+# For time-series, typically split data chronologically
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, shuffle=False)
+
+# Initialize and train LightGBM Regressor
+# Using default parameters for simplicity. Hyperparameter tuning would be crucial in a real competition.
+model = lgb.LGBMRegressor(objective='regression', metric='rmse', random_state=42)
+model.fit(X_train, y_train)
+
+# Make predictions
+y_pred = model.predict(X_test)
+
+# Evaluate the model
+rmse = np.sqrt(mean_squared_error(y_test, y_pred))
+print(f'LightGBM Root Mean Squared Error on test set: {rmse:.4f}')
+
+# Example of making a single prediction
+sample_input = X_test.iloc[0].values.reshape(1, -1)
+single_prediction = model.predict(sample_input)
+print(f'LightGBM prediction for a sample input: {single_prediction[0]:.4f}')

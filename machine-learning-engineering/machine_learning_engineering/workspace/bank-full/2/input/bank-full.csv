@@ -1,0 +1,11 @@
+age;job;marital;education;default;balance;housing;loan;contact;day;month;duration;campaign;pdays;previous;poutcome;y
+30;unemployed;married;primary;no;1787;no;no;cellular;19;oct;79;1;-1;0;unknown;no
+45;services;single;secondary;no;1000;yes;no;telephone;15;jul;100;2;300;1;failure;yes
+50;management;married;tertiary;yes;50;yes;yes;cellular;20;aug;300;1;-1;0;unknown;no
+35;student;single;secondary;no;2000;no;no;cellular;25;may;150;3;100;2;success;yes
+40;technician;married;primary;no;800;yes;no;telephone;10;apr;200;1;-1;0;unknown;no
+32;admin.;single;tertiary;no;1500;no;no;cellular;8;jan;400;2;150;1;failure;yes
+28;blue-collar;married;secondary;yes;200;yes;yes;telephone;22;jun;50;1;-1;0;unknown;no
+55;retired;divorced;primary;no;3000;no;no;cellular;11;nov;120;4;90;3;success;yes
+60;self-employed;married;tertiary;no;1200;yes;no;telephone;14;feb;250;1;-1;0;unknown;no
+48;entrepreneur;single;secondary;no;900;no;no;cellular;28;mar;180;2;200;1;failure;yes

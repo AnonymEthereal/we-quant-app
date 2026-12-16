@@ -1,0 +1,9 @@
+/machine-learning-engineering/machine_learning_engineering/tasks/elliptic_bitcoin_dataset/elliptic_txs_features.csv filter=lfs diff=lfs merge=lfs -text
+/machine-learning-engineering/machine_learning_engineering/tasks/hull-tactical-market-prediction/train.csv filter=lfs diff=lfs merge=lfs -text
+/machine-learning-engineering/machine_learning_engineering/tasks/ieee-fraud-detection/test_identity.csv filter=lfs diff=lfs merge=lfs -text
+/machine-learning-engineering/machine_learning_engineering/tasks/ieee-fraud-detection/test_transaction.csv filter=lfs diff=lfs merge=lfs -text
+/machine-learning-engineering/machine_learning_engineering/tasks/ieee-fraud-detection/train_identity.csv filter=lfs diff=lfs merge=lfs -text
+/machine-learning-engineering/machine_learning_engineering/tasks/ieee-fraud-detection/train_transaction.csv filter=lfs diff=lfs merge=lfs -text
+/machine-learning-engineering/machine_learning_engineering/workspace/hull-tactical-market-prediction/1/input/train.csv filter=lfs diff=lfs merge=lfs -text
+/machine-learning-engineering/machine_learning_engineering/workspace/hull-tactical-market-prediction/2/input/train.csv filter=lfs diff=lfs merge=lfs -text
+/machine-learning-engineering/machine_learning_engineering/workspace/hull-tactical-market-prediction/ensemble/input/train.csv filter=lfs diff=lfs merge=lfs -text
